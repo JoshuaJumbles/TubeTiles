@@ -136,13 +136,17 @@ final class GeneratorModel {
         saved.symmetry = symmetry
         saved.kept = kept
         saved.modified = Date()
+        if saved.libraryName == nil { saved.libraryName = activeLibrary?.name }
         store(saved)
     }
 
     /// Saves a separate copy and carries on working on the copy.
     func saveAsNew() {
         guard !maze.cells.isEmpty else { return }
-        store(SavedMaze(name: archive.unusedName(), maze: maze, symmetry: symmetry, kept: kept))
+        store(SavedMaze(
+            name: archive.unusedName(), maze: maze, symmetry: symmetry, kept: kept,
+            libraryName: activeLibrary?.name
+        ))
     }
 
     private func store(_ saved: SavedMaze) {
@@ -250,15 +254,10 @@ final class GeneratorModel {
     /// The maze as a drawing to share. Path colours are included while they
     /// are shown on screen; otherwise the tubes are plain white.
     var drawing: MazeDrawing {
-        var options = MazeSVG.Options()
-        if showsPaths {
-            let paths = paths
-            let kept = keptPaths(in: paths)
-            for (index, path) in paths.paths.enumerated() where !kept.contains(index) {
-                options.pathColors[index] = PathTint.hex(for: path)
-            }
-        }
-        return MazeDrawing(maze: maze, options: options)
+        let saved = archive.maze(id: documentID)
+        return MazeDrawing(maze: maze, options: MazeDrawing.options(
+            for: maze, kept: kept, colours: showsPaths, name: saved?.name, libraryName: saved?.libraryName
+        ))
     }
 
     /// Indexes of the paths that are being kept as they are.
