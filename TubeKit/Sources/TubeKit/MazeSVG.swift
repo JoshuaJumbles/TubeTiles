@@ -32,8 +32,50 @@ public enum MazeSVG {
         /// A tube colour per path, in the order of `Maze.paths`. Paths
         /// without an entry use `tube`.
         public var pathColors: [Int: String] = [:]
+        /// The maze's name, written as the drawing's title so it travels
+        /// with the file. Nil leaves the title out.
+        public var title: String? = nil
+        /// A line about the drawing, written as its description.
+        public var note: String? = nil
 
         public init() {}
+    }
+
+    /// Text made safe to sit inside an SVG element.
+    static func escaped(_ text: String) -> String {
+        text.replacingOccurrences(of: "&", with: "&amp;")
+            .replacingOccurrences(of: "<", with: "&lt;")
+            .replacingOccurrences(of: ">", with: "&gt;")
+    }
+
+    /// A file name for each drawing, from the mazes' names in order: the
+    /// name with ".svg", less anything a file name cannot hold. The same
+    /// name always gives the same file, so exporting a maze again replaces
+    /// its earlier drawing. Where several mazes share a name, the later
+    /// ones are numbered ("Maze 2.svg", "Maze 3.svg") so none is lost.
+    public static func fileNames(for names: [String]) -> [String] {
+        let cleaned = names.map { name in
+            let safe = String(name.map { character in
+                character == "/" || character == ":" || character == "\\" || character.isNewline ? "-" : character
+            })
+            let trimmed = safe.trimmingCharacters(in: .whitespaces.union(.controlCharacters))
+                .drop { $0 == "." }
+            return trimmed.isEmpty ? "Maze" : String(trimmed)
+        }
+        // Names that differ only in case would land on the same file.
+        var taken = Set(cleaned.map { $0.lowercased() })
+        var seen: Set<String> = []
+        return cleaned.map { name in
+            var choice = name
+            if seen.contains(name.lowercased()) {
+                var number = 2
+                while taken.contains("\(name) \(number)".lowercased()) { number += 1 }
+                choice = "\(name) \(number)"
+                taken.insert(choice.lowercased())
+            }
+            seen.insert(choice.lowercased())
+            return choice + ".svg"
+        }
     }
 
     /// How far the pipe at an opening sticks out past the outline, in tile
@@ -110,6 +152,12 @@ public enum MazeSVG {
         lines.append(
             #"<svg xmlns="http://www.w3.org/2000/svg" width="\#(number(width))" height="\#(number(height))" viewBox="0 0 \#(number(width)) \#(number(height))">"#
         )
+        if let title = options.title {
+            lines.append("  <title>\(escaped(title))</title>")
+        }
+        if let note = options.note {
+            lines.append("  <desc>\(escaped(note))</desc>")
+        }
         if let background = options.background {
             lines.append(#"  <rect id="background" width="100%" height="100%" fill="\#(background)"/>"#)
         }

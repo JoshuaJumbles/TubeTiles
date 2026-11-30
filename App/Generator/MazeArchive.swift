@@ -3,7 +3,7 @@ import Observation
 import TubeKit
 
 /// A maze saved under a name, with the settings needed to carry on with it.
-struct SavedMaze: Codable, Identifiable, Hashable {
+struct SavedMaze: Codable, Identifiable, Hashable, Sendable {
     var id = UUID()
     var name: String
     var created = Date()
@@ -12,6 +12,10 @@ struct SavedMaze: Codable, Identifiable, Hashable {
     var symmetry: Symmetry = .none
     /// Pipe ends on loops that merging should leave alone.
     var kept: Set<PortRef> = []
+    /// The name of the library in use when the maze was first saved. Only
+    /// a note of the name: the library may since have been renamed or
+    /// deleted. Nil for mazes saved before this was recorded.
+    var libraryName: String?
 }
 
 /// Whatever was on the generator when the app was last used, so it comes
