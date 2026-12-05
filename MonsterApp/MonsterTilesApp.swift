@@ -17,10 +17,11 @@ struct RootView: View {
     }
 
     @State private var screen: Screen = .template
+    @State private var template = TemplateModel()
 
     var body: some View {
         TabView(selection: $screen) {
-            TileBrowser()
+            TemplateView(model: template)
                 .tabItem { Label("Template", systemImage: "square.and.pencil") }
                 .tag(Screen.template)
 
