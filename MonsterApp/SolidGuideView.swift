@@ -8,6 +8,8 @@ import TubeKit
 struct SolidGuideView: View {
     var code: SolidCode
     var outlineWidth: CGFloat = 1
+    /// The border's colour, when it is not the usual one.
+    var outlineColour: Color?
 
     private let shape = TileShape.hexagon
     /// How far the inside band and the ticks reach in from the rim, as a
@@ -63,7 +65,7 @@ struct SolidGuideView: View {
                 style: StrokeStyle(lineWidth: max(1.5, scale * 0.045), lineCap: .round)
             )
             context.stroke(
-                hexagon, with: .color(MonsterPalette.outline),
+                hexagon, with: .color(outlineColour ?? MonsterPalette.outline),
                 style: StrokeStyle(lineWidth: outlineWidth, lineJoin: .round)
             )
         }
