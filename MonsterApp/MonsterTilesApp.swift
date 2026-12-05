@@ -19,6 +19,7 @@ struct RootView: View {
     @State private var screen: Screen = .template
     @State private var template = TemplateModel()
     @State private var library = LibraryStore()
+    @State private var generator = GeneratorModel()
 
     var body: some View {
         TabView(selection: $screen) {
@@ -30,26 +31,11 @@ struct RootView: View {
             .tabItem { Label("Library", systemImage: "square.grid.2x2") }
             .tag(Screen.library)
 
-            ComingLater(
-                title: "Nothing to arrange yet",
-                symbol: "circle.hexagongrid",
-                message: "The generator will fill a grid from the tiles in the library."
-            )
+            GeneratorView(model: generator, store: library, template: template) {
+                screen = .template
+            }
             .tabItem { Label("Generator", systemImage: "circle.hexagongrid") }
             .tag(Screen.generator)
         }
-    }
-}
-
-/// A screen that is not built yet.
-private struct ComingLater: View {
-    var title: String
-    var symbol: String
-    var message: String
-
-    var body: some View {
-        ContentUnavailableView(title, systemImage: symbol, description: Text(message))
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(MonsterPalette.paper.ignoresSafeArea())
     }
 }

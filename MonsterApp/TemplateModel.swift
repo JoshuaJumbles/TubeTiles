@@ -40,6 +40,18 @@ final class TemplateModel {
         if chosen.remove(code) == nil { chosen.insert(code) }
     }
 
+    /// Adds tiles the generator found missing, whatever turn or flip they
+    /// are written in. When `flipsMatter`, a tile and its mirror image are
+    /// listed separately from here on, so the right one is drawn.
+    func choose(_ codes: [SolidCode], portsPerEdge ports: Int, flipsMatter: Bool) {
+        // Each of these empties the choices if it changes the list.
+        portsPerEdge = ports
+        if flipsMatter { countsFlips = true }
+        for code in codes {
+            chosen.insert(countsFlips ? code.turned : code.canonical)
+        }
+    }
+
     func chooseAllShown() {
         chosen.formUnion(shown)
     }
