@@ -18,6 +18,7 @@ struct RootView: View {
 
     @State private var screen: Screen = .template
     @State private var template = TemplateModel()
+    @State private var library = LibraryStore()
 
     var body: some View {
         TabView(selection: $screen) {
@@ -25,11 +26,7 @@ struct RootView: View {
                 .tabItem { Label("Template", systemImage: "square.and.pencil") }
                 .tag(Screen.template)
 
-            ComingLater(
-                title: "No drawings yet",
-                symbol: "square.grid.2x2",
-                message: "Drawn sheets will be cut into tiles and kept here."
-            )
+            LibraryView(store: library)
             .tabItem { Label("Library", systemImage: "square.grid.2x2") }
             .tag(Screen.library)
 
