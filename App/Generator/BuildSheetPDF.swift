@@ -372,15 +372,24 @@ enum BuildSheetPDF {
         context.setLineCap(.butt)
         for crossing in crossings {
             let line = Polyline(PipeShape(crossing.over, style: style))
-            let half = crossing.bridgeHalfLength(style: style)
-            let points = line.slice(from: crossing.overDistance - half, to: crossing.overDistance + half).map(frame.point)
+            let points = line.slice(from: crossing.overRange.lowerBound, to: crossing.overRange.upperBound).map(frame.point)
             guard points.count > 1 else { continue }
+            // Cut to the pipe underneath, as on screen.
+            let beneath = Polyline(PipeShape(crossing.under, style: style))
+                .slice(from: crossing.underRange.lowerBound, to: crossing.underRange.upperBound).map(frame.point)
+            context.saveGState()
+            context.addLines(between: beneath)
+            context.setLineWidth(outer)
+            context.setLineJoin(.round)
+            context.replacePathWithStrokedPath()
+            context.clip()
             for (width, color) in [(outer, ink), (inner, UIColor.white)] {
                 context.addLines(between: points)
                 context.setStrokeColor(color.cgColor)
                 context.setLineWidth(width)
                 context.strokePath()
             }
+            context.restoreGState()
         }
     }
 

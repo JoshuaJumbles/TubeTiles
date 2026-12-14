@@ -120,7 +120,7 @@ private func sealedMaze(seed: UInt64, symmetry: Symmetry = .none, radius: Int = 
         #expect(svg.contains(#"<g id="crossings""#))
         #expect(svg.components(separatedBy: #"<path id="wall-"#).count - 1 == pathCount)
         #expect(svg.components(separatedBy: #"<path id="tube-"#).count - 1 == pathCount)
-        #expect(svg.components(separatedBy: "<g>").count - 1 == maze.weave().crossings.count)
+        #expect(svg.components(separatedBy: "<g clip-path=").count - 1 == maze.weave().crossings.count)
         // Closed paths are closed outlines, and curves are real curves.
         #expect(svg.contains(" Z\""))
         #expect(svg.contains(" C "))

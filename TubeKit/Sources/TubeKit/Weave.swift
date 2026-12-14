@@ -41,6 +41,99 @@ public struct Polyline: Hashable, Sendable {
         return points.last ?? first
     }
 
+    /// How far a point is from the nearest part of the line.
+    public func distance(to point: Point) -> Double {
+        guard points.count > 1 else { return points.first?.distance(to: point) ?? .infinity }
+        var nearest = Double.infinity
+        for index in 1..<points.count {
+            let start = points[index - 1]
+            let span = points[index] - start
+            let length = span.x * span.x + span.y * span.y
+            let offset = point - start
+            let t = length > 0 ? min(max((offset.x * span.x + offset.y * span.y) / length, 0), 1) : 0
+            nearest = min(nearest, point.distance(to: start + span * t))
+        }
+        return nearest
+    }
+
+    /// The shortest stretch of this line that takes in `range` and every
+    /// part of the line closer than `width` to another line.
+    func stretch(near other: Polyline, within width: Double, including range: ClosedRange<Double>) -> ClosedRange<Double> {
+        var low = range.lowerBound
+        var high = range.upperBound
+        let step = width / 8
+        let count = max(1, Int((length / step).rounded(.up)))
+        for index in 0...count {
+            let along = length * Double(index) / Double(count)
+            guard along < low || along > high, other.distance(to: point(at: along)) < width else { continue }
+            // One step further, since the edge lies between samples.
+            low = min(low, max(0, along - step))
+            high = max(high, min(length, along + step))
+        }
+        return low...high
+    }
+
+    /// A band of the given width along the stretch between two distances,
+    /// as four-cornered pieces that share their ends, each listed the same
+    /// way round. Together they cover what a stroke of that width with
+    /// square ends would.
+    public func band(from start: Double, to end: Double, width: Double) -> [[Point]] {
+        let spine = slice(from: start, to: end).reduce(into: [Point]()) { result, point in
+            if result.last.map({ $0.distance(to: point) > 1e-9 }) ?? true { result.append(point) }
+        }
+        guard spine.count > 1 else { return [] }
+        func unit(_ vector: Point) -> Point {
+            let length = (vector.x * vector.x + vector.y * vector.y).squareRoot()
+            return length > 0 ? vector * (1 / length) : .zero
+        }
+        // At each point, the way across the band: square to the line at the
+        // ends, and splitting the bend between the two sides at a joint.
+        let across: [Point] = spine.indices.map { index in
+            let before = index > 0 ? unit(spine[index] - spine[index - 1]) : nil
+            let after = index < spine.count - 1 ? unit(spine[index + 1] - spine[index]) : nil
+            let along = unit((before ?? after ?? .zero) + (after ?? before ?? .zero))
+            let normal = Point(x: -along.y, y: along.x)
+            // Wider at a bend, so each side stays the full distance out.
+            let lean = before.map { $0.x * along.x + $0.y * along.y } ?? 1
+            return normal * (width / 2 / max(lean, 0.5))
+        }
+        return (1..<spine.count).map { index in
+            [
+                spine[index - 1] + across[index - 1], spine[index] + across[index],
+                spine[index] - across[index], spine[index - 1] - across[index - 1],
+            ]
+        }
+    }
+
+    /// The stretch of this line around `distance` that stays closer than
+    /// `width` to another line, kept inside `limits`. For two pipes of that
+    /// width, it is the part of this one that lies on top of the other.
+    func stretch(around distance: Double, within width: Double, of other: Polyline, limits: ClosedRange<Double>) -> ClosedRange<Double> {
+        func reach(_ direction: Double) -> Double {
+            let limit = direction > 0 ? limits.upperBound : limits.lowerBound
+            let step = width / 8
+            var near = distance
+            while true {
+                var far = near + direction * step
+                let atLimit = (far - limit) * direction >= 0
+                if atLimit { far = limit }
+                if other.distance(to: point(at: far)) >= width {
+                    // The edge of the overlap is between the two; close in.
+                    var inside = near
+                    var outside = far
+                    for _ in 0..<16 {
+                        let middle = (inside + outside) / 2
+                        if other.distance(to: point(at: middle)) >= width { outside = middle } else { inside = middle }
+                    }
+                    return outside
+                }
+                if atLimit { return limit }
+                near = far
+            }
+        }
+        return reach(-1)...reach(1)
+    }
+
     /// The stretch of the line between two distances, including any corners
     /// in between.
     public func slice(from start: Double, to end: Double) -> [Point] {
@@ -68,16 +161,37 @@ public struct Crossing: Hashable, Sendable {
     /// Sine of the angle between the pipes. Near 0 for a glancing crossing.
     public var sharpness: Double
     public var firstIsOver: Bool
+    /// The stretch of each pipe, by distance along it, that lies on top of
+    /// the other pipe at this crossing. Where the same two pipes cross
+    /// again while still overlapping, the stretch stops half way to the
+    /// next crossing.
+    public var firstRange: ClosedRange<Double>
+    public var secondRange: ClosedRange<Double>
+    /// The stretch of each pipe that the other's stretch lies on. Often the
+    /// same as its own stretch, but longer where the pipe bends back
+    /// towards the other one, as a corner pipe can.
+    public var firstCut: ClosedRange<Double>
+    public var secondCut: ClosedRange<Double>
 
     public var over: Pipe { firstIsOver ? first : second }
     public var under: Pipe { firstIsOver ? second : first }
     public var overDistance: Double { firstIsOver ? firstDistance : secondDistance }
 
-    /// How much of the over pipe to redraw either side of the crossing so it
-    /// covers the full width of the pipe underneath.
-    public func bridgeHalfLength(style: TileStyle) -> Double {
-        let needed = style.pipeWidth / 2 / max(sharpness, 0.25) + style.pipeWidth * 0.15
-        return min(needed, style.pipeWidth * 2.5)
+    /// The stretch of the over pipe to redraw so it covers the pipe
+    /// underneath: exactly the part where the two overlap.
+    public var overRange: ClosedRange<Double> { firstIsOver ? firstRange : secondRange }
+
+    /// The stretch of the under pipe the over pipe lies on. The redrawn
+    /// piece is cut to this pipe's width along here, so it covers the
+    /// overlap and nothing beside it.
+    public var underRange: ClosedRange<Double> { firstIsOver ? secondCut : firstCut }
+
+    /// Whether this crossing's redrawn piece must be drawn before
+    /// `other`'s: its over pipe passes under at `other`, close enough that
+    /// the piece reaches onto the pipe that goes over there.
+    func mustPrecede(_ other: Crossing) -> Bool {
+        guard coord == other.coord, over == other.under else { return false }
+        return overRange.overlaps(other.underRange)
     }
 }
 
@@ -115,11 +229,39 @@ extension Tile {
         var result: [Crossing] = []
         for i in pipes.indices {
             for j in pipes.indices where j > i {
-                for hit in Self.intersections(lines[i], lines[j]) {
+                let hits = Self.intersections(lines[i], lines[j])
+                // Each pipe's overlap stops half way to the pair's next
+                // crossing along it, so two crossings never share a stretch.
+                func limits(_ distances: [Double], _ index: Int, length: Double) -> ClosedRange<Double> {
+                    let here = distances[index]
+                    let before = distances.filter { $0 < here }.max().map { ($0 + here) / 2 } ?? 0
+                    let after = distances.filter { $0 > here }.min().map { ($0 + here) / 2 } ?? length
+                    return min(before, here)...max(after, here)
+                }
+                let firsts = hits.map(\.firstDistance)
+                let seconds = hits.map(\.secondDistance)
+                for (index, hit) in hits.enumerated() {
+                    let firstRange = lines[i].stretch(
+                        around: hit.firstDistance, within: style.pipeWidth, of: lines[j],
+                        limits: limits(firsts, index, length: lines[i].length)
+                    )
+                    let secondRange = lines[j].stretch(
+                        around: hit.secondDistance, within: style.pipeWidth, of: lines[i],
+                        limits: limits(seconds, index, length: lines[j].length)
+                    )
                     result.append(Crossing(
                         coord: coord, first: pipes[i], second: pipes[j], point: hit.point,
                         firstDistance: hit.firstDistance, secondDistance: hit.secondDistance,
-                        sharpness: hit.sharpness, firstIsOver: false
+                        sharpness: hit.sharpness, firstIsOver: false,
+                        firstRange: firstRange, secondRange: secondRange,
+                        firstCut: lines[i].stretch(
+                            near: Polyline(points: lines[j].slice(from: secondRange.lowerBound, to: secondRange.upperBound)),
+                            within: style.pipeWidth, including: firstRange
+                        ),
+                        secondCut: lines[j].stretch(
+                            near: Polyline(points: lines[i].slice(from: firstRange.lowerBound, to: firstRange.upperBound)),
+                            within: style.pipeWidth, including: secondRange
+                        )
                     ))
                 }
             }
@@ -237,6 +379,33 @@ extension Maze {
             crossings[index].firstIsOver = assigned[index] ?? false
         }
         // Each broken constraint is seen from both of its ends.
-        return Weave(crossings: crossings, conflicts: conflicts / 2)
+        return Weave(crossings: Self.drawingOrder(crossings), conflicts: conflicts / 2)
+    }
+
+    /// Puts crossings in the order their redrawn pieces should be drawn.
+    ///
+    /// A piece is a length of pipe with square ends, so where crossings sit
+    /// close together its end can reach onto a third pipe. If that pipe
+    /// goes over this one, its own piece has to come later to cover the
+    /// end. Crossings are otherwise left as they were; a ring of three
+    /// pieces each needing to be first cannot be met and is left too.
+    static func drawingOrder(_ crossings: [Crossing]) -> [Crossing] {
+        var result: [Crossing] = []
+        var start = 0
+        // Crossings arrive grouped by cell, and only those in one cell can
+        // touch.
+        while start < crossings.count {
+            var end = start
+            while end < crossings.count, crossings[end].coord == crossings[start].coord { end += 1 }
+            var waiting = Array(crossings[start..<end])
+            while !waiting.isEmpty {
+                let free = waiting.indices.first { candidate in
+                    !waiting.indices.contains { $0 != candidate && waiting[$0].mustPrecede(waiting[candidate]) }
+                }
+                result.append(waiting.remove(at: free ?? 0))
+            }
+            start = end
+        }
+        return result
     }
 }
