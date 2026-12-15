@@ -12,8 +12,9 @@ import Foundation
 /// - `tubes`: the same lines again, narrower, forming the pipe interiors.
 /// - `rooms`: the circular rooms.
 /// - `openings`: the open pipe ends at the entrance and exit, if any.
-/// - `crossings`: a short piece of the upper pipe at each crossing, drawn
-///   last so it bridges the pipe beneath.
+/// - `crossings`: a piece of the upper pipe at each crossing, drawn last
+///   so it bridges the pipe beneath. Each piece is clipped to the width of
+///   the pipe beneath, so it covers exactly the place the two overlap.
 ///
 /// Each path is a single outline that runs through every tile it visits, so
 /// restyling the `walls` or `tubes` group restyles whole paths at once.
@@ -243,13 +244,22 @@ public enum MazeSVG {
         }
 
         lines.append(#"  <g id="crossings" fill="none" stroke-linecap="butt" stroke-linejoin="round">"#)
-        for crossing in weave.crossings {
-            let line = Polyline(PipeShape(crossing.over, style: maze.style(at: crossing.coord)))
-            let half = crossing.bridgeHalfLength(style: style)
-            let points = line.slice(from: crossing.overDistance - half, to: crossing.overDistance + half)
+        for (index, crossing) in weave.crossings.enumerated() {
+            let cellStyle = maze.style(at: crossing.coord)
+            let line = Polyline(PipeShape(crossing.over, style: cellStyle))
+            let points = line.slice(from: crossing.overRange.lowerBound, to: crossing.overRange.upperBound)
                 .map { text(place($0, in: crossing.coord)) }
             let data = "M " + points.joined(separator: " L ")
-            lines.append("    <g>")
+            // The piece is cut to the pipe underneath, so it covers the
+            // place the two overlap and never a third pipe beside it.
+            let beneath = Polyline(PipeShape(crossing.under, style: cellStyle))
+            let cut = beneath.band(
+                from: crossing.underRange.lowerBound, to: crossing.underRange.upperBound, width: cellStyle.pipeWidth
+            ).map { corners in
+                "M " + corners.map { text(place($0, in: crossing.coord)) }.joined(separator: " L ") + " Z"
+            }.joined(separator: " ")
+            lines.append(#"    <clipPath id="crossing-\#(index + 1)"><path d="\#(cut)"/></clipPath>"#)
+            lines.append(#"    <g clip-path="url(#crossing-\#(index + 1))">"#)
             lines.append(#"      <path stroke="\#(options.ink)" stroke-width="\#(outer)" d="\#(data)"/>"#)
             lines.append(
                 #"      <path stroke="\#(tubeColor(paths.index(of: crossing.over, at: crossing.coord)))" stroke-width="\#(inner)" d="\#(data)"/>"#

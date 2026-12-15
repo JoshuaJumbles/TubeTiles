@@ -152,8 +152,8 @@ enum TileRenderer {
         }
     }
 
-    /// Redraws the upper pipe for a short way either side of a crossing, so
-    /// it passes over the pipe beneath whatever order the two were drawn in.
+    /// Redraws the upper pipe where it lies on the pipe beneath, so it
+    /// passes over whatever order the two were drawn in.
     static func drawBridge(
         _ crossing: Crossing,
         style: TileStyle,
@@ -162,14 +162,23 @@ enum TileRenderer {
         palette: TilePalette = .standard
     ) {
         let line = Polyline(PipeShape(crossing.over, style: style))
-        let half = crossing.bridgeHalfLength(style: style)
-        let points = line.slice(from: crossing.overDistance - half, to: crossing.overDistance + half)
+        let points = line.slice(from: crossing.overRange.lowerBound, to: crossing.overRange.upperBound)
         guard let first = points.first else { return }
         var path = Path()
         path.move(to: frame.point(first))
         for point in points.dropFirst() {
             path.addLine(to: frame.point(point))
         }
+        // Cut to the pipe underneath, so the piece covers the place the
+        // two overlap and never a third pipe beside it.
+        let beneath = Polyline(PipeShape(crossing.under, style: style))
+            .slice(from: crossing.underRange.lowerBound, to: crossing.underRange.upperBound)
+        var cut = Path()
+        cut.addLines(beneath.map(frame.point))
+        var context = context
+        context.clip(to: cut.strokedPath(
+            StrokeStyle(lineWidth: style.pipeWidth * frame.scale, lineCap: .butt, lineJoin: .round)
+        ))
         context.stroke(
             path, with: .color(palette.ink),
             style: StrokeStyle(lineWidth: style.pipeWidth * frame.scale, lineCap: .butt, lineJoin: .round)
