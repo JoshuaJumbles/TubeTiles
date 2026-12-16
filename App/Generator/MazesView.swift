@@ -27,7 +27,14 @@ struct MazesView: View {
                     // Selecting is about the saved mazes alone.
                     if !isSelecting { current }
 
-                    if archive.mazes.isEmpty {
+                    if !archive.isReady {
+                        HStack(spacing: 8) {
+                            ProgressView()
+                            Text("Loading saved mazes…").foregroundStyle(.secondary)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, 24)
+                    } else if archive.mazes.isEmpty {
                         Text("Saved mazes appear here.")
                             .foregroundStyle(.secondary)
                             .frame(maxWidth: .infinity)
@@ -160,12 +167,14 @@ struct MazesView: View {
     private var current: some View {
         let saved = archive.maze(id: model.documentID)
         let isEmpty = model.maze.cells.isEmpty
+        // Came from a saved maze that has not loaded yet.
+        let isWaiting = !archive.isReady && model.documentID != nil
         return VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 14) {
                 MazeThumbnail(maze: model.maze)
                     .frame(width: 96)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(saved?.name ?? "Not saved yet").font(.headline)
+                    Text(saved?.name ?? (isWaiting ? "Loading…" : "Not saved yet")).font(.headline)
                     Text(status(saved: saved, isEmpty: isEmpty))
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
@@ -179,7 +188,7 @@ struct MazesView: View {
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
-                .disabled(isEmpty || (saved != nil && !model.hasUnsavedChanges))
+                .disabled(!archive.isReady || isEmpty || (saved != nil && !model.hasUnsavedChanges))
 
                 if saved != nil {
                     Button { model.saveAsNew() } label: {
@@ -205,6 +214,7 @@ struct MazesView: View {
 
     private func status(saved: SavedMaze?, isEmpty: Bool) -> String {
         if isEmpty { return "Nothing on the generator yet." }
+        if !archive.isReady { return "You can save once the saved mazes have loaded." }
         if saved == nil { return "\(model.maze.cells.count) tiles. It will still be here next time, but saving keeps it for good." }
         return model.hasUnsavedChanges ? "Changed since it was saved." : "Saved."
     }

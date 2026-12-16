@@ -1,3 +1,4 @@
+import OSLog
 import SwiftUI
 import TubeKit
 
@@ -24,14 +25,31 @@ struct RootView: View {
     @State private var archive: MazeArchive
     @Environment(\.scenePhase) private var scenePhase
 
+    /// Shown in Console under this subsystem, so a slow launch can be timed
+    /// without Xcode attached.
+    private static let log = Logger(subsystem: "com.joshuajumbles.TubeTiles", category: "launch")
+
     init() {
+        let clock = ContinuousClock()
+        let start = clock.now
         let library = SampleData.isRequested ? SampleData.library() : LibraryModel()
         _library = State(initialValue: library)
         _editor = State(initialValue: EditorModel(library: library))
         // Sample mode keeps its mazes in memory, like its tiles.
-        let archive = MazeArchive(persists: !SampleData.isRequested)
+        let librariesRead = clock.now
+        // Starts out empty, and fills in once the app is on screen: reading
+        // hundreds of mazes here can take longer than iOS allows a launch.
+        let archive = MazeArchive(
+            folder: SampleData.isRequested ? nil : URL.documentsDirectory.appendingPathComponent("Mazes", isDirectory: true)
+        )
         _archive = State(initialValue: archive)
         _generator = State(initialValue: GeneratorModel(library: library, archive: archive))
+        let tiles = library.libraries.reduce(0) { $0 + $1.tiles.count }
+        let libraryTime = start.duration(to: librariesRead), total = start.duration(to: clock.now)
+        Self.log.notice("""
+            Ready to draw in \(total, privacy: .public): \(library.libraries.count) libraries with \(tiles) tiles \
+            took \(libraryTime, privacy: .public)
+            """)
     }
 
     var body: some View {
@@ -74,6 +92,13 @@ struct RootView: View {
                 generator.place(tile, at: coord)
                 screen = .generator
             }
+        }
+        .task {
+            let start = ContinuousClock.now
+            await archive.load()
+            generator.archiveLoaded()
+            let time = start.duration(to: .now)
+            Self.log.notice("Read \(archive.mazes.count) saved mazes in \(time, privacy: .public)")
         }
         .onChange(of: scenePhase) { _, phase in
             // Do not wait for the autosave delay when the app is leaving.
