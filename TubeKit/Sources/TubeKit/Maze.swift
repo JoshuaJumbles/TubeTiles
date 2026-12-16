@@ -106,7 +106,9 @@ public struct Maze: Hashable, Sendable, Codable {
         self.mask = mask
         self.gauge = gauge
         region = mask.map {
-            MaskedRegion(mask: $0, portsPerEdge: portsPerEdge, gauge: gauge, tiling: tiling, radius: radius)
+            MaskedRegionCache.shared.region(for: .init(
+                mask: $0, portsPerEdge: portsPerEdge, gauge: gauge, tiling: tiling, radius: radius
+            ))
         }
     }
 

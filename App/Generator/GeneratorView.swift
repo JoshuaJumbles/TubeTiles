@@ -431,6 +431,6 @@ private struct GeneratorPanel: View {
 }
 
 #Preview {
-    let archive = MazeArchive(persists: false)
+    let archive = MazeArchive(folder: nil)
     GeneratorView(model: GeneratorModel(library: SampleData.library(), archive: archive), archive: archive)
 }

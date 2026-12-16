@@ -106,7 +106,8 @@ final class GeneratorModel {
             start = working.maze
             symmetry = working.symmetry
             kept = working.kept
-            documentID = archive.maze(id: working.documentID)?.id
+            // Taken on trust until the saved mazes have loaded.
+            documentID = working.documentID
         } else {
             start = Maze(
                 portsPerEdge: library.current.portsPerEdge, radius: 3, gauge: library.current.gauge,
@@ -119,6 +120,13 @@ final class GeneratorModel {
     }
 
     // MARK: Saving
+
+    /// Called once the saved mazes have loaded: lets go of the one this maze
+    /// came from if it is no longer there.
+    func archiveLoaded() {
+        guard archive.isReady, documentID != nil, archive.maze(id: documentID) == nil else { return }
+        documentID = nil
+    }
 
     /// Whether the maze differs from its saved version, or has never been
     /// saved at all.

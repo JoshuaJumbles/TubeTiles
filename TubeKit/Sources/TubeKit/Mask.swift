@@ -88,6 +88,53 @@ public struct Mask: Hashable, Sendable, Codable {
     }
 }
 
+/// Keeps the regions already worked out. Working one out takes long enough
+/// to notice, and mazes tend to share a few shapes of bounds, so a few
+/// hundred saved mazes need only a few dozen regions.
+final class MaskedRegionCache: @unchecked Sendable {
+    struct Key: Hashable {
+        var mask: Mask
+        var portsPerEdge: Int
+        var gauge: PipeGauge
+        var tiling: Tiling
+        var radius: Int
+    }
+
+    static let shared = MaskedRegionCache()
+
+    /// Dragging bounds about passes through many shapes, so the oldest are
+    /// let go past this many.
+    private let limit: Int
+    /// Guards everything below.
+    private let lock = NSLock()
+    private var regions: [Key: MaskedRegion] = [:]
+    private var order: [Key] = []
+    private var computed = 0
+
+    init(limit: Int = 256) {
+        self.limit = max(1, limit)
+    }
+
+    /// How many regions had to be worked out rather than looked up.
+    var computedCount: Int { lock.withLock { computed } }
+
+    func region(for key: Key) -> MaskedRegion {
+        if let known = lock.withLock({ regions[key] }) { return known }
+        // Worked out with the lock released, so a slow region on one thread
+        // never holds up another.
+        let region = MaskedRegion(
+            mask: key.mask, portsPerEdge: key.portsPerEdge, gauge: key.gauge, tiling: key.tiling, radius: key.radius
+        )
+        lock.withLock {
+            computed += 1
+            guard regions.updateValue(region, forKey: key) == nil else { return }
+            order.append(key)
+            if order.count > limit { regions[order.removeFirst()] = nil }
+        }
+        return region
+    }
+}
+
 /// How a mask falls on the hex grid: which cells are in play, and which of
 /// their ports it closes. Worked out once per maze shape.
 struct MaskedRegion: Hashable, Sendable {
