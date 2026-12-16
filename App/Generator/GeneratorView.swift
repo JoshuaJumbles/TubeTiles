@@ -166,6 +166,8 @@ struct GeneratorView: View {
             return "Tap a cell for a goal, or just outside the outline for an entrance or exit."
         case .lock:
             return "Each colour is one path. Tap one to lock it out of merging, or to release it."
+        case .deleteLoop:
+            return "Each colour is one path. Tap a loop to take it out and leave the rest."
         case .design:
             return "Tap a cell to draw a tile for it in the editor."
         case .bounds:
@@ -181,6 +183,7 @@ extension GeneratorModel.Tool {
         case .delete: "Delete"
         case .endpoint: "Endpoint"
         case .lock: "Lock loop"
+        case .deleteLoop: "Delete loop"
         case .design: "Design"
         case .bounds: "Bounds"
         }
@@ -192,13 +195,14 @@ extension GeneratorModel.Tool {
         case .delete: "trash"
         case .endpoint: "scope"
         case .lock: "lock"
+        case .deleteLoop: "eraser"
         case .design: "pencil.and.outline"
         case .bounds: "rectangle.dashed"
         }
     }
 
     var tint: Color {
-        self == .delete ? TilePalette.negative : .accentColor
+        self == .delete || self == .deleteLoop ? TilePalette.negative : .accentColor
     }
 }
 

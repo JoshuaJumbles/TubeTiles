@@ -124,23 +124,35 @@ struct MazeCanvas: View {
             .clipped()
             // The tool button has the bottom right corner.
             .overlay(alignment: .bottomLeading) {
-                if !model.viewport.isDefault {
-                    Button {
-                        withAnimation(.snappy) { model.viewport = Viewport() }
-                    } label: {
-                        Label("Fit", systemImage: "arrow.down.right.and.arrow.up.left")
-                            .font(.footnote.weight(.semibold))
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 8)
-                            .background(Capsule().fill(TilePalette.face))
-                            .foregroundStyle(Color.primary)
+                HStack(spacing: 8) {
+                    if !model.viewport.isDefault {
+                        Button {
+                            withAnimation(.snappy) { model.viewport = Viewport() }
+                        } label: {
+                            capsule("Fit", symbol: "arrow.down.right.and.arrow.up.left")
+                        }
+                        .accessibilityLabel("Fit the whole maze")
+                        .transition(.opacity)
                     }
-                    .accessibilityLabel("Fit the whole maze")
-                    .padding(10)
-                    .transition(.opacity)
+                    if model.canUndoLoopDelete {
+                        Button { model.undoLoopDelete() } label: {
+                            capsule("Undo", symbol: "arrow.uturn.backward")
+                        }
+                        .accessibilityLabel("Undo deleting the loop")
+                    }
                 }
+                .padding(10)
             }
             .accessibilityLabel("Maze canvas")
         }
+    }
+
+    private func capsule(_ title: String, symbol: String) -> some View {
+        Label(title, systemImage: symbol)
+            .font(.footnote.weight(.semibold))
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background(Capsule().fill(TilePalette.face))
+            .foregroundStyle(Color.primary)
     }
 }

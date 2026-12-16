@@ -20,6 +20,8 @@ final class GeneratorModel {
             // and panning stay smooth.
             paths = maze.paths
             weave = maze.weave()
+            // Any other change leaves nothing sensible to go back to.
+            beforeLoopDeletes = []
             scheduleAutosave()
         }
     }
@@ -27,6 +29,9 @@ final class GeneratorModel {
     private(set) var paths: MazePaths
     /// Over and under for every crossing, kept up to date with the maze.
     private(set) var weave: Weave
+    /// The maze as it was before each loop deleted since anything else
+    /// changed, the latest last.
+    private var beforeLoopDeletes: [Maze] = []
     /// How far the canvas is zoomed in and where it has been dragged to.
     var viewport = Viewport()
     var symmetry: Symmetry = .none {
@@ -41,8 +46,8 @@ final class GeneratorModel {
     var growth = 0.5
     /// Colours each path so separate loops can be told apart.
     var showsPaths = true {
-        // Locking a loop means picking it out by its colour.
-        didSet { if !showsPaths, tool == .lock { tool = .place } }
+        // Locking or deleting a loop means picking it out by its colour.
+        didSet { if !showsPaths, tool.picksLoops { tool = .place } }
     }
     /// What a tap on the maze does.
     var tool: Tool = .place {
@@ -50,7 +55,7 @@ final class GeneratorModel {
             guard tool != oldValue else { return }
             selected = nil
             message = nil
-            if tool == .lock { showsPaths = true }
+            if tool.picksLoops { showsPaths = true }
             // Picking up the tool for the bounds puts some there to move.
             if tool == .bounds, !hasBounds { setBounds(true) }
         }
@@ -79,10 +84,14 @@ final class GeneratorModel {
         case endpoint
         /// Keeps a loop out of merging, or releases it.
         case lock
+        /// Takes a whole loop out, leaving the other pipes of its tiles.
+        case deleteLoop
         /// Opens the editor to draw a tile for a cell.
         case design
         /// Moves the bounds the maze is kept inside.
         case bounds
+
+        var picksLoops: Bool { self == .lock || self == .deleteLoop }
     }
 
     var isRunning: Bool { activity != nil }
@@ -729,13 +738,8 @@ final class GeneratorModel {
     /// Keeps or releases the loop whose pipe is nearest a point in a tile.
     /// `local` is measured from the tile's centre, in tile units.
     private func toggleKept(at coord: HexCoord, local: Point) {
-        guard let placed = maze.cells[coord] else { return }
-        let style = maze.style(at: coord)
-        let nearest = placed.oriented.pipes.min {
-            PipeShape($0, style: style).distance(to: local) < PipeShape($1, style: style).distance(to: local)
-        }
         let paths = paths
-        guard let nearest, let index = paths.index(of: nearest, at: coord) else { return }
+        guard let nearest = nearestPipe(at: coord, local: local), let index = paths.index(of: nearest, at: coord) else { return }
         let refs = paths.paths[index].portRefs
         if kept.isDisjoint(with: refs) {
             kept.insert(PortRef(coord: coord, port: nearest.a))
@@ -744,6 +748,49 @@ final class GeneratorModel {
             kept.subtract(refs)
             message = "Loop released."
         }
+    }
+
+    private func nearestPipe(at coord: HexCoord, local: Point) -> Pipe? {
+        let style = maze.style(at: coord)
+        return maze.cells[coord]?.oriented.pipes.min {
+            PipeShape($0, style: style).distance(to: local) < PipeShape($1, style: style).distance(to: local)
+        }
+    }
+
+    /// Takes out the loop whose pipe is nearest a point in a tile, along
+    /// with its images under the current symmetry. Locked loops stay.
+    private func deleteLoop(at coord: HexCoord, local: Point) {
+        guard let nearest = nearestPipe(at: coord, local: local) else { return }
+        let ref = PortRef(coord: coord, port: nearest.a)
+        let loops = maze.loops(through: ref, symmetry: symmetry, in: paths)
+        guard let chosen = loops.first else {
+            message = maze.isSealed
+                ? "That path runs between two ends, so it stays. Only closed loops can be deleted."
+                : "That path is not closed yet. Finish the maze first, or use Delete to remove a tile."
+            return
+        }
+        guard kept.isDisjoint(with: chosen.portRefs) else {
+            message = "That loop is locked. Release it with Lock loop first."
+            return
+        }
+        let free = loops.filter { kept.isDisjoint(with: $0.portRefs) }
+        let history = beforeLoopDeletes + [maze]
+        maze = maze.removing(free, tiles: activeLibrary?.tiles ?? [])
+        beforeLoopDeletes = history
+        message = free.count == 1 ? "Loop deleted." : "\(free.count) matching loops deleted."
+    }
+
+    var canUndoLoopDelete: Bool { !beforeLoopDeletes.isEmpty }
+
+    /// Puts back what the last loop delete took out.
+    func undoLoopDelete() {
+        stop()
+        var history = beforeLoopDeletes
+        guard let before = history.popLast() else { return }
+        selected = nil
+        maze = before
+        beforeLoopDeletes = history
+        message = "Put back."
     }
 
     /// Grows to completion in one go.
@@ -783,6 +830,8 @@ final class GeneratorModel {
             toggleGoal(coord)
         case .lock:
             if maze.cells[coord] != nil { toggleKept(at: coord, local: local) }
+        case .deleteLoop:
+            deleteLoop(at: coord, local: local)
         case .design:
             design(at: coord)
         case .bounds:
