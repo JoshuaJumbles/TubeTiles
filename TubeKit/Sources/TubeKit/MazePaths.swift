@@ -137,10 +137,13 @@ extension Maze {
 
     /// The maze with the tile at `coord` (and at its images) swapped for
     /// `tile`, or nil if the new tile does not fit.
-    public func replacing(at coord: HexCoord, with tile: PlacedTile, symmetry: Symmetry = .none) -> Maze? {
+    public func replacing(
+        at coord: HexCoord, with tile: PlacedTile, symmetry: Symmetry = .none,
+        matching match: SymmetryMatch = .paths
+    ) -> Maze? {
         var next = self
         next.remove(at: coord, symmetry: symmetry)
-        return next.placing(tile, at: coord, symmetry: symmetry)
+        return next.placing(tile, at: coord, symmetry: symmetry, matching: match)
     }
 }
 

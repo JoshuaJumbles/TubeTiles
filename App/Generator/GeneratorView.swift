@@ -288,26 +288,6 @@ private struct GeneratorPanel: View {
             }
             }
 
-            if model.symmetry != .none {
-                VStack(alignment: .leading, spacing: 4) {
-                    LabeledContent("Matching") {
-                        Picker("Matching", selection: $model.symmetryMatch) {
-                            Text("Paths").tag(SymmetryMatch.paths)
-                            Text("Ports").tag(SymmetryMatch.ports)
-                        }
-                        .pickerStyle(.segmented)
-                        .frame(maxWidth: 200)
-                    }
-                    if model.symmetryMatch == .ports {
-                        Text(model.symmetry == .mirror
-                            ? "A tile on the mirror line only needs matching ports. Its pipes may differ side to side."
-                            : "The tile in the middle only needs matching ports. Its pipes may not turn with the maze.")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-            }
-
             if model.hasBounds {
                 Stepper(
                     "\(model.boundsColumns) tiles wide · \(model.maze.cellCount) cells",
@@ -357,6 +337,26 @@ private struct GeneratorPanel: View {
                             Text("No pipe crosses the rectangle. Move it with the Bounds tool.")
                                 .font(.footnote)
                                 .foregroundStyle(.secondary)
+                        }
+                    }
+
+                    if model.symmetry != .none {
+                        VStack(alignment: .leading, spacing: 4) {
+                            LabeledContent("Matching") {
+                                Picker("Matching", selection: $model.symmetryMatch) {
+                                    Text("Paths").tag(SymmetryMatch.paths)
+                                    Text("Ports").tag(SymmetryMatch.ports)
+                                }
+                                .pickerStyle(.segmented)
+                                .frame(maxWidth: 200)
+                            }
+                            if model.symmetryMatch == .ports {
+                                Text(model.symmetry == .mirror
+                                    ? "A tile on the mirror line only needs matching ports. Its pipes may differ side to side."
+                                    : "The tile in the middle only needs matching ports. Its pipes may not turn with the maze.")
+                                    .font(.footnote)
+                                    .foregroundStyle(.secondary)
+                            }
                         }
                     }
 

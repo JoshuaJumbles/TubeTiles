@@ -77,3 +77,67 @@ import Testing
         }
     }
 }
+
+/// Merge loops follows the same choice as the generator.
+@Suite struct PortSymmetryMergeTests {
+    /// A middle tile that turns every pair of pipes straight back out, in
+    /// a ring of tiles that turn them straight back in: six small loops,
+    /// the same after a sixth of a turn.
+    private func sixLoops() throws -> (maze: Maze, tiles: [Tile]) {
+        var maze = Maze(portsPerEdge: 4, radius: 1)
+        var middle = Tile(portsPerEdge: 4)
+        for edge in 0..<6 {
+            try middle.add(Pipe(.bezier, a: Port(edge: edge, slot: 0), b: Port(edge: edge, slot: 3)))
+        }
+        maze = try #require(maze.placing(PlacedTile(middle), at: .origin, symmetry: .sixth))
+        let (cell, facing) = maze.tiling.neighbour(of: .origin, across: 0)
+        var outer = Tile(portsPerEdge: 4)
+        try outer.add(Pipe(.bezier, a: Port(edge: facing, slot: 0), b: Port(edge: facing, slot: 3)))
+        maze = try #require(maze.placing(PlacedTile(outer), at: cell, symmetry: .sixth))
+        #expect(maze.isSealed)
+        #expect(maze.paths.paths.count == 6)
+
+        // The only other tile on the same ports joins the edges in pairs,
+        // which a third of a turn leaves alone and a sixth does not.
+        var joined = Tile(portsPerEdge: 4)
+        for edge in [0, 2, 4] {
+            try joined.add(Pipe(.bezier, a: Port(edge: edge, slot: 3), b: Port(edge: edge + 1, slot: 0)))
+            try joined.add(Pipe(.bezier, a: Port(edge: edge, slot: 0), b: Port(edge: edge + 1, slot: 3)))
+        }
+        return (maze, [middle, outer, joined])
+    }
+
+    @Test func matchingPathsTheMiddleCannotTakeALopsidedTile() throws {
+        var (maze, tiles) = try sixLoops()
+        var random = SeededGenerator(seed: 1)
+        let merger = LoopMerger(generator: MazeGenerator(tiles: tiles, synthesis: nil))
+        #expect(!merger.mergeStep(&maze, symmetry: .sixth, using: &random))
+        #expect(maze.paths.paths.count == 6)
+    }
+
+    @Test func matchingPortsItCan() throws {
+        var (maze, tiles) = try sixLoops()
+        var random = SeededGenerator(seed: 1)
+        let merger = LoopMerger(generator: MazeGenerator(tiles: tiles, synthesis: nil, matching: .ports))
+        #expect(merger.mergeStep(&maze, symmetry: .sixth, using: &random))
+        #expect(maze.paths.paths.count == 3)
+        #expect(maze.cells[.origin]?.source.id == tiles[2].id)
+    }
+
+    @Test func matchingPortsTwoPipesInTheMiddleMaySwapPartners() throws {
+        // No library tile to swap in, so the merger has to rewire.
+        var (maze, tiles) = try sixLoops()
+        var random = SeededGenerator(seed: 1)
+        let merger = LoopMerger(generator: MazeGenerator(tiles: Array(tiles.prefix(2)), matching: .ports))
+        let merges = merger.mergeAll(&maze, symmetry: .sixth, using: &random)
+        #expect(merges > 0)
+        #expect(maze.paths.paths.count == 1)
+        // The ports have not moved, so the ring still fits.
+        #expect(maze.isSealed)
+        for (cell, tile) in maze.cells {
+            for image in maze.tiling.images(of: cell, under: .sixth) {
+                #expect(maze.cells[image.cell]?.code == tile.transformed(by: image.tile).code)
+            }
+        }
+    }
+}
