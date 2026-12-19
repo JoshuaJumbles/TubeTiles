@@ -7,7 +7,9 @@
 /// The merger follows the generator's rules. Where the generator may make
 /// tiles up, the merger may rewire a tile, using only the pipe kinds the
 /// generator allows. Where it may not, the merger only swaps in tiles from
-/// the library.
+/// the library. And where the generator asks a cell the symmetry maps onto
+/// itself only to keep its ports, the merger asks no more: any tile on the
+/// same ports will do there, and two of its pipes may swap partners.
 public struct LoopMerger: Sendable {
     public var generator: MazeGenerator
 
@@ -32,8 +34,10 @@ public struct LoopMerger: Sendable {
 
         /// Accepts a replacement only if it leaves fewer paths and every
         /// kept loop untouched.
+        let match = self.generator.symmetryMatch
         func improved(_ candidate: PlacedTile, at coord: HexCoord) -> Maze? {
-            guard let next = maze.replacing(at: coord, with: candidate, symmetry: symmetry) else { return nil }
+            guard let next = maze.replacing(at: coord, with: candidate, symmetry: symmetry, matching: match)
+            else { return nil }
             let nextPaths = next.paths
             guard nextPaths.paths.count < paths.paths.count else { return nil }
             for refs in keptRefs {
@@ -117,11 +121,13 @@ public struct LoopMerger: Sendable {
                 }
             }
 
-            // Last resort: rebuild the whole tile on the same ports. A cell
-            // the symmetry maps onto itself needs a tile that is symmetric
-            // too, which swapping two pipes cannot give, so this is the only
-            // route for those and gets more attempts.
-            let fixing = maze.tiling.stabilizer(of: coord, symmetry: symmetry)
+            // Last resort: rebuild the whole tile on the same ports. Where
+            // paths have to match, a cell the symmetry maps onto itself
+            // needs a tile that is symmetric too, which swapping two pipes
+            // cannot give, so this is the only route for those and gets
+            // more attempts. Where only ports have to match, the cell is
+            // like any other.
+            let fixing = match == .ports ? [] : maze.tiling.stabilizer(of: coord, symmetry: symmetry)
             let ends = placed.oriented.deadEnds
             guard ends.count <= 1, ends.isEmpty || fixing.isEmpty else { continue }
             for _ in 0..<(fixing.isEmpty ? 3 : 12) {
