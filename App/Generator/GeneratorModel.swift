@@ -38,10 +38,14 @@ final class GeneratorModel {
         didSet { if symmetry != oldValue { scheduleAutosave() } }
     }
     /// Whether the generator may make up tiles the library does not have.
-    var allowsGeneratedTiles = true
+    var allowsGeneratedTiles: Bool {
+        didSet { remember(allowsGeneratedTiles, for: Self.makesUpTilesKey) }
+    }
     /// Whether a cell is first offered the tiles already in the maze, so a
     /// few tiles come round again and again.
-    var prefersReuse = false
+    var prefersReuse: Bool {
+        didSet { remember(prefersReuse, for: Self.reusesTilesKey) }
+    }
     /// How readily made-up tiles send out new pipes, 0 to 1.
     var growth = 0.5
     /// Colours each path so separate loops can be told apart.
@@ -109,6 +113,10 @@ final class GeneratorModel {
     init(library: LibraryModel, archive: MazeArchive) {
         self.library = library
         self.archive = archive
+        // As they were last left. Sample data starts from the defaults.
+        let saved = SampleData.isRequested ? nil : UserDefaults.standard
+        allowsGeneratedTiles = saved?.object(forKey: Self.makesUpTilesKey) as? Bool ?? false
+        prefersReuse = saved?.object(forKey: Self.reusesTilesKey) as? Bool ?? true
         let start: Maze
         if let working = archive.loadWorkingCopy() {
             // Pick up where the last session left off.
@@ -126,6 +134,13 @@ final class GeneratorModel {
         maze = start
         paths = start.paths
         weave = start.weave()
+    }
+
+    private static let makesUpTilesKey = "generatorMakesUpTiles"
+    private static let reusesTilesKey = "generatorReusesTiles"
+
+    private func remember(_ value: Bool, for key: String) {
+        if !SampleData.isRequested { UserDefaults.standard.set(value, forKey: key) }
     }
 
     // MARK: Saving
@@ -315,7 +330,7 @@ final class GeneratorModel {
 
     /// The proportions the bounds can take, short side to long side.
     enum BoundsAspect: String, CaseIterable, Identifiable {
-        case square, fourByFive, threeByFour, paper, twoByThree, nineBySixteen
+        case square, fourByFive, threeByFour, card, paper, twoByThree, nineBySixteen
 
         var id: String { rawValue }
 
@@ -324,6 +339,7 @@ final class GeneratorModel {
             case .square: 1
             case .fourByFive: 4.0 / 5
             case .threeByFour: 3.0 / 4
+            case .card: 2.5 / 3.5
             case .paper: 1 / (2.0).squareRoot()
             case .twoByThree: 2.0 / 3
             case .nineBySixteen: 9.0 / 16
@@ -335,6 +351,7 @@ final class GeneratorModel {
             case .square: "Square"
             case .fourByFive: "4 : 5"
             case .threeByFour: "3 : 4"
+            case .card: "2.5 : 3.5"
             case .paper: "A4, A3\u{2026}"
             case .twoByThree: "2 : 3"
             case .nineBySixteen: "9 : 16"
@@ -367,13 +384,17 @@ final class GeneratorModel {
     func setBounds(_ on: Bool) {
         guard on != hasBounds else { return }
         if on {
-            // About as wide as the hexagon the maze has now.
-            let columns = min(max(2 * radius + 1, Self.boundsColumnRange.lowerBound), Self.boundsColumnRange.upperBound)
-            applyBounds(columns: columns, aspect: .threeByFour, upright: true, center: .zero)
+            addBounds(.threeByFour)
         } else {
             reshape(mask: nil, radius: min(radius, Self.radiusRange.upperBound))
             if tool == .bounds { tool = .place }
         }
+    }
+
+    private func addBounds(_ aspect: BoundsAspect) {
+        // About as wide as the hexagon the maze has now.
+        let columns = min(max(2 * radius + 1, Self.boundsColumnRange.lowerBound), Self.boundsColumnRange.upperBound)
+        applyBounds(columns: columns, aspect: aspect, upright: true, center: .zero)
     }
 
     func setBoundsColumns(_ columns: Int) {
@@ -381,14 +402,21 @@ final class GeneratorModel {
         applyBounds(columns: columns, aspect: boundsAspect, upright: boundsAreUpright, center: boundsShape?.center ?? .zero)
     }
 
-    func setBoundsAspect(_ aspect: BoundsAspect) {
-        guard hasBounds, aspect != boundsAspect else { return }
-        applyBounds(columns: boundsColumns, aspect: aspect, upright: boundsAreUpright, center: boundsShape?.center ?? .zero)
+    /// The proportions of the bounds, or nil for none: the maze has its
+    /// whole hexagon.
+    var proportions: BoundsAspect? { hasBounds ? boundsAspect : nil }
+
+    /// Puts the maze inside bounds of the given proportions, changes the
+    /// bounds it has, or with nil takes them away.
+    func setProportions(_ aspect: BoundsAspect?) {
+        guard let aspect else { return setBounds(false) }
+        guard hasBounds else { return addBounds(aspect) }
+        setBoundsAspect(aspect)
     }
 
-    func setBoundsUpright(_ upright: Bool) {
-        guard hasBounds, upright != boundsAreUpright else { return }
-        applyBounds(columns: boundsColumns, aspect: boundsAspect, upright: upright, center: boundsShape?.center ?? .zero)
+    private func setBoundsAspect(_ aspect: BoundsAspect) {
+        guard hasBounds, aspect != boundsAspect else { return }
+        applyBounds(columns: boundsColumns, aspect: aspect, upright: boundsAreUpright, center: boundsShape?.center ?? .zero)
     }
 
     /// Slides the bounds over the grid, in tile units. The centre of the
@@ -549,24 +577,6 @@ final class GeneratorModel {
         applyOpenings(openings)
     }
 
-    /// Puts an entrance at a random spot on the outline and an exit directly
-    /// opposite it.
-    func addOpposedOpenings() {
-        guard let entrance = maze.outlinePorts.filter(allowsOpening).randomElement(using: &random) else { return }
-        // Half a turn of the whole maze from the entrance.
-        let images = maze.tiling.images(of: entrance.coord, under: .half)
-        guard images.count == 2, let opposite = images.last else { return }
-        let exit = PortRef(
-            coord: opposite.cell,
-            port: opposite.tile.apply(to: entrance.port, portsPerEdge: portsPerEdge)
-        )
-        applyOpenings([entrance, exit])
-    }
-
-    func removeOpenings() {
-        applyOpenings([])
-    }
-
     private func applyOpenings(_ openings: Set<PortRef>) {
         stop()
         let hadTiles = !maze.cells.isEmpty
@@ -591,14 +601,6 @@ final class GeneratorModel {
             goals.insert(coord)
         }
         applyGoals(goals)
-    }
-
-    func addCentreGoal() {
-        applyGoals(maze.goals.union([.origin]))
-    }
-
-    func removeGoals() {
-        applyGoals([])
     }
 
     private func applyGoals(_ goals: Set<HexCoord>) {

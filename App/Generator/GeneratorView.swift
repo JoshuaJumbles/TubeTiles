@@ -11,6 +11,8 @@ struct GeneratorView: View {
     @State private var showsPreview = false
     @State private var showsTools = false
     @State private var showsBuildSheet = false
+    /// How tall the controls are with everything in them showing.
+    @State private var panelHeight: CGFloat = 400
 
     var body: some View {
         GeometryReader { proxy in
@@ -27,11 +29,18 @@ struct GeneratorView: View {
                     .frame(maxHeight: .infinity)
                     .background(.background)
                 } else {
-                    GeneratorPanel(model: model)
-                        .frame(maxWidth: 560)
-                        .padding(16)
-                        .frame(maxWidth: .infinity)
-                        .background(.background)
+                    // As tall as it needs, up to a share of the screen that
+                    // leaves the maze in view. Past that it scrolls.
+                    ScrollView {
+                        GeneratorPanel(model: model)
+                            .frame(maxWidth: 560)
+                            .padding(16)
+                            .frame(maxWidth: .infinity)
+                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { panelHeight = $0 }
+                    }
+                    .scrollBounceBehavior(.basedOnSize)
+                    .frame(height: min(panelHeight, proxy.size.height * 0.62))
+                    .background(.background)
                 }
             }
         }
@@ -312,71 +321,24 @@ private struct GeneratorPanel: View {
                         }
                     }
 
-                    VStack(alignment: .leading, spacing: 8) {
-                        Toggle("Keep inside a rectangle", isOn: Binding(
-                            get: { model.hasBounds }, set: { model.setBounds($0) }
-                        ))
+                    VStack(alignment: .leading, spacing: 4) {
+                        LabeledContent("Proportions") {
+                            Picker("Proportions", selection: Binding(
+                                get: { model.proportions }, set: { model.setProportions($0) }
+                            )) {
+                                Text("None").tag(GeneratorModel.BoundsAspect?.none)
+                                ForEach(GeneratorModel.BoundsAspect.allCases) {
+                                    Text($0.title).tag(GeneratorModel.BoundsAspect?.some($0))
+                                }
+                            }
+                            .pickerStyle(.menu)
+                        }
                         if model.hasBounds {
-                            LabeledContent("Proportions") {
-                                Picker("Proportions", selection: Binding(
-                                    get: { model.boundsAspect }, set: { model.setBoundsAspect($0) }
-                                )) {
-                                    ForEach(GeneratorModel.BoundsAspect.allCases) { Text($0.title).tag($0) }
-                                }
-                                .pickerStyle(.menu)
-                            }
-                            if model.boundsAspect != .square {
-                                Picker("Orientation", selection: Binding(
-                                    get: { model.boundsAreUpright }, set: { model.setBoundsUpright($0) }
-                                )) {
-                                    Text("Upright").tag(true)
-                                    Text("Sideways").tag(false)
-                                }
-                                .pickerStyle(.segmented)
-                            }
                             Text("No pipe crosses the rectangle. Move it with the Bounds tool.")
                                 .font(.footnote)
                                 .foregroundStyle(.secondary)
                         }
                     }
-
-                    if !model.hasBounds {
-                    VStack(alignment: .leading, spacing: 6) {
-                        if model.maze.openings.isEmpty {
-                            Button { model.addOpposedOpenings() } label: {
-                                Label("Add entrance and exit", systemImage: "arrow.left.and.right")
-                                    .frame(maxWidth: .infinity)
-                            }
-                        } else {
-                            Button(role: .destructive) { model.removeOpenings() } label: {
-                                Label("Remove entrance and exit", systemImage: "xmark")
-                                    .frame(maxWidth: .infinity)
-                            }
-                        }
-                        Text("Or place each end yourself with the Endpoint tool.")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                    }
-                    .buttonStyle(.bordered)
-                    }
-
-                    VStack(alignment: .leading, spacing: 6) {
-                        if model.maze.goals.isEmpty {
-                            Button { model.addCentreGoal() } label: {
-                                Label("Add a goal in the middle", systemImage: "scope")
-                                    .frame(maxWidth: .infinity)
-                            }
-                        } else {
-                            Button(role: .destructive) { model.removeGoals() } label: {
-                                Label(model.maze.goals.count == 1 ? "Remove the goal" : "Remove goals", systemImage: "xmark")
-                                    .frame(maxWidth: .infinity)
-                            }
-                        }
-                        Text("A goal ends a path in a room. The Endpoint tool makes any cell one.")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                    }
-                    .buttonStyle(.bordered)
 
                     VStack(alignment: .leading, spacing: 4) {
                         Toggle("Make up tiles the library lacks", isOn: $model.allowsGeneratedTiles)
@@ -397,7 +359,7 @@ private struct GeneratorPanel: View {
 
                     VStack(alignment: .leading, spacing: 4) {
                         Toggle("Reuse tiles where possible", isOn: $model.prefersReuse)
-                        Text("Each cell first tries the tiles already in the maze, the most used first, and takes a new one only when none fits. It applies to tiles placed from now on.")
+                        Text("Tries the tiles already in the maze before taking a new one.")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                     }
