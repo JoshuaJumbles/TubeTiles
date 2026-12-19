@@ -510,9 +510,20 @@ final class GeneratorModel {
 
     /// Empties the generator. The next maze takes its port count from the
     /// current library.
+    ///
+    /// Goals, entrances and exits stay where they are. Clearing a maze
+    /// that has nothing else left takes those away too.
     func clear() {
+        if maze.cells.isEmpty {
+            maze.setOpenings([])
+            maze.setGoals([])
+        }
         reset(portsPerEdge: library.current.portsPerEdge, radius: radius)
+        if maze.endCount > 0 { message = "The endpoints are kept. Press Clear again to remove them." }
     }
+
+    /// Whether there is anything for Clear to take away.
+    var canClear: Bool { !maze.cells.isEmpty || maze.endCount > 0 }
 
     /// The tilings the current library can lay, for choosing between.
     var tilings: [Tiling] { library.current.tilings }
@@ -527,6 +538,7 @@ final class GeneratorModel {
     private func reset(portsPerEdge: Int, radius: Int, tiling chosen: Tiling? = nil) {
         stop()
         let openings = maze.openings
+        let goals = maze.goals
         // Unless told otherwise, the maze keeps its tiling if the library
         // can lay it.
         let tiling = chosen ?? (tilings.contains(maze.tiling) ? maze.tiling : Self.tiling(for: library.current))
@@ -537,16 +549,42 @@ final class GeneratorModel {
         )
         // A different grid may not have the symmetry that was chosen.
         if !tiling.symmetries.contains(symmetry) { symmetry = .none }
-        // Clearing the tiles keeps the entrance and exit; a different size
-        // or port count has a different outline, so they are dropped.
+        // Clearing the tiles keeps the goals, the entrance and the exit; a
+        // different size or port count has different cells and a different
+        // outline, so they are dropped.
         if sameShape {
             maze.setOpenings(openings)
+            maze.setGoals(goals)
         } else {
             viewport = Viewport()
         }
         selected = nil
         kept = []
         message = nil
+    }
+
+    // MARK: Endpoints and symmetry
+
+    /// Whether endpoints go in and come out in matching pairs. A mirror and
+    /// a half turn each give a cell one twin, which is all the two ends of
+    /// a path allow; the other turns would need three or more.
+    private var pairsEndpoints: Bool { symmetry == .mirror || symmetry == .half }
+
+    /// A cell and the cell that matches it under the symmetry, or just the
+    /// cell if it is its own match or its match is outside the maze.
+    private func twins(of coord: HexCoord) -> Set<HexCoord> {
+        guard pairsEndpoints else { return [coord] }
+        return Set(maze.images(of: coord, symmetry: symmetry).filter(maze.contains)).union([coord])
+    }
+
+    /// A port on the outline and the port that matches it under the
+    /// symmetry, if that is on the outline too and the library allows it.
+    private func twins(of ref: PortRef) -> Set<PortRef> {
+        guard pairsEndpoints else { return [ref] }
+        let images = maze.tiling.images(of: ref.coord, under: symmetry).map { cell, turn in
+            PortRef(coord: cell, port: turn.apply(to: ref.port, portsPerEdge: maze.portsPerEdge))
+        }
+        return Set(images.filter { maze.isOnOutline($0) && allowsOpening(at: $0) }).union([ref])
     }
 
     // MARK: Entrance and exit
@@ -564,7 +602,7 @@ final class GeneratorModel {
         selected = nil
         var openings = maze.openings
         if openings.contains(ref) {
-            openings.remove(ref)
+            openings.subtract(twins(of: ref))
         } else if !allowsOpening(at: ref) {
             message = "That port is switched off in this library."
             return
@@ -572,7 +610,9 @@ final class GeneratorModel {
             message = "There is already an entrance and an exit. Tap one to remove it first."
             return
         } else {
-            openings.insert(ref)
+            // Its twin as well, when there is room for both.
+            let pair = twins(of: ref)
+            openings.formUnion(openings.count + pair.count <= 2 ? pair : [ref])
         }
         applyOpenings(openings)
     }
@@ -593,12 +633,14 @@ final class GeneratorModel {
         selected = nil
         var goals = maze.goals
         if goals.contains(coord) {
-            goals.remove(coord)
+            goals.subtract(twins(of: coord))
         } else if goals.count >= 2 {
             message = "There are already two goals. Tap one to remove it first."
             return
         } else {
-            goals.insert(coord)
+            // Its twin as well, when there is room for both.
+            let pair = twins(of: coord)
+            goals.formUnion(goals.count + pair.count <= 2 ? pair : [coord])
         }
         applyGoals(goals)
     }

@@ -275,7 +275,7 @@ private struct GeneratorPanel: View {
                 }
                 .buttonStyle(.bordered)
                 .labelStyle(.titleOnly)
-                .disabled(model.maze.cells.isEmpty)
+                .disabled(!model.canClear)
             }
 
             // Left out where the grid has no symmetry to offer.
