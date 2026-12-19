@@ -508,9 +508,29 @@ public struct MazeGenerator: Sendable {
         if next.hasUnfillablePocket(around: empty.sorted(), symmetry: symmetry) { return true }
         let touched = around.intersection(open).sorted()
         for cell in touched where !canFill(next, at: cell, symmetry: symmetry, using: &generator) {
+            // A cell whose twin is already filled can never take a tile
+            // together with it, and will be filled on its own. It is only
+            // stranded if nothing fits it that way either.
+            if hasBrokenSymmetry(next, at: cell, symmetry: symmetry),
+               canFill(next, at: cell, symmetry: .none, using: &generator) { continue }
             return true
         }
         return false
+    }
+
+    /// Whether the maze has already lost its symmetry at `coord`: the cell
+    /// is empty and one of the cells meant to match it is not, as happens
+    /// beside a goal or an opening with no twin.
+    private func hasBrokenSymmetry(_ maze: Maze, at coord: HexCoord, symmetry: Symmetry) -> Bool {
+        symmetry != .none && maze.images(of: coord, symmetry: symmetry).contains { maze.cells[$0] != nil }
+    }
+
+    /// The tile that would make `coord` match one of its filled twins.
+    private func echo(_ maze: Maze, at coord: HexCoord, symmetry: Symmetry) -> PlacedTile? {
+        for (cell, turn) in maze.tiling.images(of: coord, under: symmetry) where cell != coord {
+            if let placed = maze.cells[cell] { return placed.transformed(by: turn.inverse) }
+        }
+        return nil
     }
 
     /// The maze with a tile placed at `coord`, or nil if nothing fits there
@@ -519,6 +539,7 @@ public struct MazeGenerator: Sendable {
         in maze: Maze,
         at coord: HexCoord,
         symmetry: Symmetry,
+        echoing lost: Symmetry = .none,
         using generator: inout some RandomNumberGenerator
     ) -> Maze? {
         guard maze.contains(coord), maze.cells[coord] == nil else { return nil }
@@ -532,7 +553,21 @@ public struct MazeGenerator: Sendable {
         // Tiles the maze already has come before the rest of the library
         // when reuse is wanted.
         let reused = prefersReuse ? reusable(maze, at: coord, using: &generator) : []
-        for option in reused + matching(maze, at: coord).shuffled(using: &generator) {
+        var options = reused + matching(maze, at: coord).shuffled(using: &generator)
+        // A cell filled on its own, where the symmetry could not be kept,
+        // still takes the tile nearest to its twin's: the one that agrees
+        // with it on the most edges. That keeps the difference from
+        // spreading to the cells around.
+        if let twin = echo(maze, at: coord, symmetry: lost) {
+            func agreement(_ option: PlacedTile) -> Int {
+                zip(option.code.values, twin.code.values).filter { $0 == $1 }.count
+            }
+            options = options.enumerated()
+                .map { (agreement($0.element), $0.offset, $0.element) }
+                .sorted { $0.0 != $1.0 ? $0.0 > $1.0 : $0.1 < $1.1 }
+                .map(\.2)
+        }
+        for option in options {
             guard let next = maze.placing(option, at: coord, symmetry: symmetry) else { continue }
             if !strandsNeighbour(next, placedAt: coord, symmetry: symmetry, using: &generator) {
                 guard hasRoom, next.openCells.isEmpty else { return next }
@@ -614,7 +649,9 @@ public struct MazeGenerator: Sendable {
         // where not.
         // A mask is the same: few are symmetric about the centre of the grid.
         if symmetry != .none, maze.endCount > 0 || maze.mask != nil,
-           let next = placingRandomTile(in: maze, at: target, symmetry: .none, using: &generator) {
+           let next = placingRandomTile(
+               in: maze, at: target, symmetry: .none, echoing: symmetry, using: &generator
+           ) {
             maze = next
             return .placed(target)
         }
