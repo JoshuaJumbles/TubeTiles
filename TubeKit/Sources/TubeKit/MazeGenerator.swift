@@ -72,9 +72,18 @@ public struct MazeGenerator: Sendable {
     /// few tiles turned and flipped, and brings in a new one only where
     /// none of those fits.
     public var prefersReuse: Bool
+    /// What a cell the symmetry maps onto itself has to keep the same. With
+    /// ports, a library tile goes there in any turn whose ports match, so
+    /// which way its pipes run is down to chance. Made-up tiles for such a
+    /// cell are symmetric pipe for pipe either way.
+    public var symmetryMatch: SymmetryMatch
 
-    public init(tiles: [Tile], synthesis: Synthesis? = Synthesis(), prefersReuse: Bool = false) {
+    public init(
+        tiles: [Tile], synthesis: Synthesis? = Synthesis(), prefersReuse: Bool = false,
+        matching symmetryMatch: SymmetryMatch = .paths
+    ) {
         self.prefersReuse = prefersReuse
+        self.symmetryMatch = symmetryMatch
         // Two shapes can have pipes between the same ports, so what has
         // been seen is kept by shape.
         var seen: [TileShape: Set<Set<Pipe>>] = [:]
@@ -428,7 +437,7 @@ public struct MazeGenerator: Sendable {
         symmetry: Symmetry,
         using generator: inout some RandomNumberGenerator
     ) -> Bool {
-        if matching(maze, at: coord).contains(where: { maze.placing($0, at: coord, symmetry: symmetry) != nil }) {
+        if matching(maze, at: coord).contains(where: { maze.placing($0, at: coord, symmetry: symmetry, matching: symmetryMatch) != nil }) {
             return true
         }
         guard synthesis != nil else { return false }
@@ -439,7 +448,7 @@ public struct MazeGenerator: Sendable {
             // pipes as well in case the count of ends was the trouble.
             for growth in [0, 0, nil, nil] as [Double?] {
                 if let made = synthesize(for: maze, at: coord, symmetry: symmetry, growth: growth, using: &generator),
-                   maze.placing(made, at: coord, symmetry: symmetry) != nil {
+                   maze.placing(made, at: coord, symmetry: symmetry, matching: symmetryMatch) != nil {
                     return true
                 }
             }
@@ -465,7 +474,7 @@ public struct MazeGenerator: Sendable {
         // making the tile tells, and with nothing to choose it is quick.
         for _ in 0..<2 {
             if let made = synthesize(for: maze, at: coord, symmetry: symmetry, growth: 0, using: &generator),
-               maze.placing(made, at: coord, symmetry: symmetry) != nil {
+               maze.placing(made, at: coord, symmetry: symmetry, matching: symmetryMatch) != nil {
                 return true
             }
         }
@@ -568,7 +577,7 @@ public struct MazeGenerator: Sendable {
                 .map(\.2)
         }
         for option in options {
-            guard let next = maze.placing(option, at: coord, symmetry: symmetry) else { continue }
+            guard let next = maze.placing(option, at: coord, symmetry: symmetry, matching: symmetryMatch) else { continue }
             if !strandsNeighbour(next, placedAt: coord, symmetry: symmetry, using: &generator) {
                 guard hasRoom, next.openCells.isEmpty else { return next }
                 closing = closing ?? next
@@ -583,7 +592,7 @@ public struct MazeGenerator: Sendable {
                 for: maze, at: coord, symmetry: symmetry, growth: pressing ? 1 : nil, eager: pressing,
                 using: &generator
             ),
-                  let next = maze.placing(made, at: coord, symmetry: symmetry)
+                  let next = maze.placing(made, at: coord, symmetry: symmetry, matching: symmetryMatch)
             else { continue }
             if !strandsNeighbour(next, placedAt: coord, symmetry: symmetry, using: &generator) {
                 guard hasRoom, next.openCells.isEmpty else { return next }

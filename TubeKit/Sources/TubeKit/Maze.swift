@@ -424,7 +424,9 @@ public struct Maze: Hashable, Sendable, Codable {
     /// `symmetry`, or nil if any of those cells is taken, the images disagree
     /// with each other, a neighbour does not match, or a pipe would cross
     /// the mask.
-    public func placing(_ tile: PlacedTile, at coord: HexCoord, symmetry: Symmetry = .none) -> Maze? {
+    public func placing(
+        _ tile: PlacedTile, at coord: HexCoord, symmetry: Symmetry = .none, matching match: SymmetryMatch = .paths
+    ) -> Maze? {
         guard tile.source.portsPerEdge == portsPerEdge else { return nil }
         var next = self
         var targets: [HexCoord] = []
@@ -432,8 +434,9 @@ public struct Maze: Hashable, Sendable, Codable {
             let image = tile.transformed(by: turn)
             guard contains(target), cells[target] == nil else { return nil }
             if let earlier = next.cells[target] {
-                // A cell that maps onto itself needs a tile that does too.
-                guard earlier.looksLike(image) else { return nil }
+                // A cell that maps onto itself needs a tile that does too:
+                // pipe for pipe, or at least port for port.
+                guard match == .ports ? earlier.code == image.code : earlier.looksLike(image) else { return nil }
             } else {
                 next.cells[target] = image
                 targets.append(target)

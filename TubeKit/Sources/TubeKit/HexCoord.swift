@@ -56,6 +56,16 @@ public struct HexCoord: Hashable, Sendable, Codable, Comparable {
 
 /// A symmetry the maze keeps as it grows. Every placement and removal is
 /// repeated at each image of the cell.
+/// What a symmetric maze keeps the same in a cell that the symmetry maps
+/// onto itself: the centre under a turn, or a cell on the mirror line.
+public enum SymmetryMatch: String, CaseIterable, Sendable, Codable {
+    /// The tile's pipes. It has to look the same turned or flipped.
+    case paths
+    /// Only the ports its pipes leave by. The pipes inside may differ, so
+    /// far more tiles qualify, each in any turn that fits.
+    case ports
+}
+
 public enum Symmetry: String, CaseIterable, Sendable, Codable {
     case none
     /// Left and right halves mirror each other.

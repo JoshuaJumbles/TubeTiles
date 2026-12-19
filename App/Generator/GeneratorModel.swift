@@ -46,6 +46,13 @@ final class GeneratorModel {
     var prefersReuse: Bool {
         didSet { remember(prefersReuse, for: Self.reusesTilesKey) }
     }
+    /// What a symmetric maze keeps the same in a cell that maps onto
+    /// itself: its pipes, or only its ports.
+    var symmetryMatch: SymmetryMatch {
+        didSet {
+            if !SampleData.isRequested { UserDefaults.standard.set(symmetryMatch.rawValue, forKey: Self.symmetryMatchKey) }
+        }
+    }
     /// How readily made-up tiles send out new pipes, 0 to 1.
     var growth = 0.5
     /// Colours each path so separate loops can be told apart.
@@ -117,6 +124,7 @@ final class GeneratorModel {
         let saved = SampleData.isRequested ? nil : UserDefaults.standard
         allowsGeneratedTiles = saved?.object(forKey: Self.makesUpTilesKey) as? Bool ?? false
         prefersReuse = saved?.object(forKey: Self.reusesTilesKey) as? Bool ?? true
+        symmetryMatch = saved?.string(forKey: Self.symmetryMatchKey).flatMap(SymmetryMatch.init) ?? .paths
         let start: Maze
         if let working = archive.loadWorkingCopy() {
             // Pick up where the last session left off.
@@ -138,6 +146,7 @@ final class GeneratorModel {
 
     private static let makesUpTilesKey = "generatorMakesUpTiles"
     private static let reusesTilesKey = "generatorReusesTiles"
+    private static let symmetryMatchKey = "generatorSymmetryMatch"
 
     private func remember(_ value: Bool, for key: String) {
         if !SampleData.isRequested { UserDefaults.standard.set(value, forKey: key) }
@@ -320,7 +329,8 @@ final class GeneratorModel {
         MazeGenerator(
             tiles: activeLibrary?.tiles ?? [],
             synthesis: allowsGeneratedTiles ? synthesis : nil,
-            prefersReuse: prefersReuse
+            prefersReuse: prefersReuse,
+            matching: symmetryMatch
         )
     }
 
@@ -696,7 +706,7 @@ final class GeneratorModel {
         case .stuck:
             message = allowsGeneratedTiles
                 ? "Nothing fits here. Try clearing, or a different symmetry."
-                : "No library tile fits. Add tiles, or allow generated tiles."
+                : "No library tile fits. Add tiles, or turn on \u{201C}Make up tiles\u{201D} in Options."
             return false
         }
     }
@@ -848,7 +858,7 @@ final class GeneratorModel {
         } else if !maze.cells.isEmpty {
             message = "Could not seal every opening. Press Fill again to keep trying."
         } else {
-            message = "Nothing fits. Add tiles, or allow generated tiles."
+            message = "Nothing fits. Add tiles, or turn on \u{201C}Make up tiles\u{201D} in Options."
         }
     }
 
@@ -905,7 +915,7 @@ final class GeneratorModel {
         var alone = maze
         alone.remove(at: coord)
         // With the symmetry if its images fit too, otherwise just the one.
-        if let next = mirrored.placing(placed, at: coord, symmetry: symmetry) ?? alone.placing(placed, at: coord) {
+        if let next = mirrored.placing(placed, at: coord, symmetry: symmetry, matching: symmetryMatch) ?? alone.placing(placed, at: coord) {
             maze = next
             message = "The new tile is in place."
             pruneKept()
